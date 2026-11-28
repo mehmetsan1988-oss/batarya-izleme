@@ -227,7 +227,7 @@
     el.className = 'kart';
     el.innerHTML =
       '<div class="baslik"><span>' + ad + '</span><span class="wifi"></span></div>' +
-      '<div class="satir"><span class="volt">--.-- V</span>' +
+      '<div class="satir"><span class="volt">--.--- V</span>' +
       '<div class="pil"><div class="dolu"></div><span class="yuzde">%--</span></div></div>' +
       '<div class="alt"><span class="rozet">Veri bekleniyor</span><span class="yas"></span></div>' +
       '<div class="bilgi"></div>';
@@ -244,7 +244,7 @@
       const aralik = Math.max(2, v.aralik || 10);
       const sinir = Math.max(2 * aralik + 15, 35) * 1000;          // HMI ile aynı: 2 x aralık + 15 sn
       const canli = d.canliMs > 0 && (simdi - d.canliMs) < sinir;
-      e.querySelector('.volt').textContent = v.v.toFixed(2) + ' V';
+      e.querySelector('.volt').textContent = v.v.toFixed(3) + ' V';
       e.querySelector('.yuzde').textContent = '%' + p;
       const dolu = e.querySelector('.dolu');
       dolu.style.width = p + '%';
@@ -317,7 +317,7 @@
     sebEl.classList.toggle('kesik', !v.var);
     const w = wifiYuzde(v.rssi);
     sebEl.querySelector('.wifi').textContent = (w !== null && canli) ? '📶 %' + w : '';
-    const parca = ['Adaptör ' + (v.av || 0).toFixed(2) + ' V'];
+    const parca = ['Adaptör ' + (v.av || 0).toFixed(3) + ' V'];
     if (v.fw) parca.push(v.fw);
     parca.push('toplam ' + (v.kn || 0) + ' kesinti');
     if (v.ram !== undefined) parca.push('RAM %' + v.ram);

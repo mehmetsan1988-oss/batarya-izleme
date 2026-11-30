@@ -345,7 +345,7 @@
     if (bilinmeyen) satirlar.push('+' + bilinmeyen + ' kesinti (saati bilinmiyor)');
     sebEl.querySelector('.seb-liste').textContent = satirlar.length ? 'Son kesintiler:\n' + satirlar.join('\n') : 'Kayıtlı kesinti yok';
     const pill = document.getElementById('sebPill');
-    pill.textContent = cevrim ? 'Şebeke: ' + (v.var ? 'var' : 'KESİK') : 'Şebeke: ? (kart 5 çevrimdışı)';
+    pill.textContent = cevrim ? 'Şebeke: ' + (v.var ? 'var' : 'KESİK') : '⚠ Kart 5 yok';
     pill.className = 'pill ' + (!cevrim ? '' : (v.var ? 'ok' : 'err'));
     pill.style.display = '';
   }

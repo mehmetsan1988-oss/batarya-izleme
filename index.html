@@ -242,7 +242,7 @@
       if (!v) return;
       const p = yuzde(i, v.v);
       const aralik = Math.max(2, v.aralik || 10);
-      const sinir = Math.max(2 * aralik + 15, 35) * 1000;          // HMI ile aynı: 2 x aralık + 15 sn
+      const sinir = (aralik <= 60 ? aralik + 1 : 2 * aralik + 15) * 1000;   // HMI ile aynı: 10 sn aralık -> 11 sn
       const canli = d.canliMs > 0 && (simdi - d.canliMs) < sinir;
       e.querySelector('.volt').textContent = v.v.toFixed(3) + ' V';
       e.querySelector('.yuzde').textContent = '%' + p;
@@ -302,7 +302,9 @@
     const v = seb.veri;
     if (!v) return;
     const simdi = Date.now(), sn = Math.floor(simdi / 1000);
-    const sinir = Math.max(2 * Math.max(2, v.aralik || 10) + 15, 35) * 1000;
+    // Ekranla aynı: sık gönderen kart (≤60 sn) aralık + 1 sn veri yoksa çevrimdışı (10 sn -> 11 sn)
+    const ar = Math.max(2, v.aralik || 10);
+    const sinir = (ar <= 60 ? ar + 1 : 2 * ar + 15) * 1000;
     const canli = seb.canliMs > 0 && (simdi - seb.canliMs) < sinir;
     // Kartın kendi saat damgasından verinin yaşı (sayfa yeni açıldıysa da bilinir)
     const tYas = (v.t > 1700000000 && sn >= v.t) ? sn - v.t : -1;
@@ -408,21 +410,36 @@
   const kayitli = saklananSifre();
   if (kayitli) izlemeyeBasla(kayitli, true, false); else { bulut('giriş bekleniyor', 'warn'); girisGoster(''); }
 
-  function mesajIsle(konu, metin, paket) {
-    if (konu === 'msan/hmi/durum') {
-      const acik = metin === 'online';
-      hmiEl.textContent = 'HMI ekran: ' + (acik ? 'çevrimiçi' : 'çevrimdışı');
-      hmiEl.className = 'pill ' + (acik ? 'ok' : 'err');
-      return;
-    }
-    if (konu === 'msan/hmi/pil') {
-      const pe = document.getElementById('hmiPil');
-      let p; try { p = JSON.parse(metin); } catch (e) { return; }
-      if (!p || p.s === 'yok' || typeof p.p !== 'number') { pe.style.display = 'none'; return; }
+  // HMI pil: bulut son mesajı saklar; ekran çevrimdışıyken yüzde "son bilinen" olarak soluk gösterilir
+  let hmiAcik = null, hmiPilVeri = null;
+  function hmiPilCiz() {
+    const pe = document.getElementById('hmiPil'), p = hmiPilVeri;
+    if (!p || p.s === 'yok' || typeof p.p !== 'number') { pe.style.display = 'none'; return; }
+    if (hmiAcik === false) {
+      pe.textContent = 'HMI pil: %' + p.p + ' (son bilinen)';
+      pe.className = 'pill';
+      pe.title = 'HMI ekran çevrimdışı: bu, ekranın kapanmadan önceki son pil değeri';
+    } else {
       const ad = { sarj: '⚡ şarj oluyor', dolu: 'dolu, USB', pil: 'pilden' }[p.s] || '';
       pe.textContent = 'HMI pil: %' + p.p + (ad ? ' · ' + ad : '');
       pe.className = 'pill ' + (p.s !== 'pil' ? 'ok' : p.p < 20 ? 'err' : p.p < 40 ? 'warn' : 'ok');
-      pe.style.display = '';
+      pe.title = 'HMI ekranın dahili pili';
+    }
+    pe.style.display = '';
+  }
+  function mesajIsle(konu, metin, paket) {
+    if (konu === 'msan/hmi/durum') {
+      const acik = metin === 'online';
+      hmiAcik = acik;
+      hmiEl.textContent = 'HMI ekran: ' + (acik ? 'çevrimiçi' : 'çevrimdışı');
+      hmiEl.className = 'pill ' + (acik ? 'ok' : 'err');
+      hmiPilCiz();
+      return;
+    }
+    if (konu === 'msan/hmi/pil') {
+      let p; try { p = JSON.parse(metin); } catch (e) { return; }
+      hmiPilVeri = p;
+      hmiPilCiz();
       return;
     }
     if (konu === 'msan/batarya/5') {   // şebeke kartı

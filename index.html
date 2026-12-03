@@ -54,6 +54,12 @@
   .kart.on .rozet { animation: rozetBlink 1s infinite; color: #fff; }
   .yas { font-size: 15px; color: var(--muted); }
   .bilgi { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .mini { margin-top: 12px; }
+  .mini svg { width: 100%; height: 46px; display: block; background: rgba(255,255,255,0.03); border-radius: 6px; }
+  .mini-ust { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .mini-cizgi { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .mini-son { fill: var(--text); }
+  .mini-bms { fill: var(--warn); }
   .demo { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: rgba(255,170,0,0.2); color: #FFB020; margin-left: 6px; }
   .not { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.6; }
   /* Şebeke kartı (kart 5): elektrik var / kesik */
@@ -230,9 +236,10 @@
       '<div class="satir"><span class="volt">--.--- V</span>' +
       '<div class="pil"><div class="dolu"></div><span class="yuzde">%--</span></div></div>' +
       '<div class="alt"><span class="rozet">Veri bekleniyor</span><span class="yas"></span></div>' +
+      '<div class="mini" hidden></div>' +
       '<div class="bilgi"></div>';
     grid.appendChild(el);
-    return { el, veri: null, canliMs: 0, saklanmis: false };
+    return { el, veri: null, canliMs: 0, saklanmis: false, mini: null };
   });
 
   function ciz() {
@@ -273,8 +280,38 @@
       if (v.flash !== undefined) parca.push('Flash %' + v.flash);
       if (v.rst && ACILIS[v.rst]) parca.push('son açılış: ' + ACILIS[v.rst]);
       e.querySelector('.bilgi').innerHTML = parca.join(' · ') + (v.demo ? '<span class="demo">DEMO</span>' : '');
+      miniCiz(e.querySelector('.mini'), d.mini);
     });
     sebekeCiz();
+  }
+
+  // ---- Mini grafik: son 24 saat (HMI ekran gönderir: 30 dk ortalama, 48 değer; 0 = kayıt yok) ----
+  // 3.7 V üstü değerler LiFePO4'te "BMS şarjı kesti" anlarıdır (panel voltajı okunur): çizgiye katılmaz, üstte nokta.
+  function miniCiz(kutu, m) {
+    if (!m || !Array.isArray(m.mv) || !m.mv.some(x => x >= 300)) { kutu.hidden = true; return; }
+    const imza = m.t0 + ':' + m.mv.join(',');
+    if (kutu.dataset.imza === imza) return;   // değişmediyse yeniden çizme
+    kutu.dataset.imza = imza;
+    const W = 300, H = 46, n = m.mv.length;
+    const lifepo = m.mv.filter(x => x >= 300).every(x => x < 6500);   // 1S akü (12 V kart değil)
+    const asiri = x => lifepo && x >= 3700;
+    const normal = m.mv.filter(x => x >= 300 && !asiri(x));   // 300 mV altı = kayıt yok
+    if (!normal.length) { kutu.hidden = true; return; }
+    let lo = Math.min(...normal), hi = Math.max(...normal);
+    if (hi - lo < 40) { const o = (hi + lo) / 2; lo = o - 20; hi = o + 20; }
+    const xp = k => 2 + k * (W - 4) / (n - 1), yp = v => H - 3 - (v - lo) / (hi - lo) * (H - 8);
+    let d = '', ac = false, noktalar = '';
+    m.mv.forEach((v, k) => {
+      if (v < 300) { ac = false; return; }
+      if (asiri(v)) { ac = false; noktalar += '<circle cx="' + xp(k).toFixed(1) + '" cy="3" r="2" class="mini-bms"/>'; return; }
+      d += (ac ? 'L' : 'M') + xp(k).toFixed(1) + ' ' + yp(v).toFixed(1) + ' ';
+      ac = true;
+    });
+    const sonK = m.mv.map((v, k) => (v >= 300 && !asiri(v)) ? k : -1).filter(k => k >= 0).pop();
+    const son = '<circle cx="' + xp(sonK).toFixed(1) + '" cy="' + yp(m.mv[sonK]).toFixed(1) + '" r="2.6" class="mini-son"/>';
+    kutu.innerHTML = '<div class="mini-ust"><span>Son 24 saat</span><span>' + (lo / 1000).toFixed(3) + ' – ' + (hi / 1000).toFixed(3) + ' V</span></div>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-label="Son 24 saat voltaj"><path d="' + d + '" class="mini-cizgi"/>' + noktalar + son + '</svg>';
+    kutu.hidden = false;
   }
 
   // ---- Şebeke kartı (kart 5): elektrik var / kesik ----
@@ -380,7 +417,7 @@
     istemci.on('connect', () => {
       bulut('bağlı', 'ok');
       if (ilkBaglanti) { ilkBaglanti = false; sifreSakla(hatirla ? sifre : ''); girisEl.classList.remove('acik'); }
-      istemci.subscribe(['msan/batarya/+', 'msan/hmi/durum', 'msan/hmi/pil']);
+      istemci.subscribe(['msan/batarya/+', 'msan/hmi/durum', 'msan/hmi/pil', 'msan/hmi/gecmis/+']);
     });
     istemci.on('reddedildi', (kod) => {
       bulut('giriş reddedildi', 'err');
@@ -440,6 +477,13 @@
       let p; try { p = JSON.parse(metin); } catch (e) { return; }
       hmiPilVeri = p;
       hmiPilCiz();
+      return;
+    }
+    const mg = konu.match(/^msan\/hmi\/gecmis\/([1-4])$/);
+    if (mg) {   // mini grafik verisi (HMI ekran 10 dk'da bir gönderir)
+      let j; try { j = JSON.parse(metin); } catch (e) { return; }
+      durum[+mg[1] - 1].mini = j;
+      ciz();
       return;
     }
     if (konu === 'msan/batarya/5') {   // şebeke kartı

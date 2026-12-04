@@ -55,7 +55,7 @@
   .yas { font-size: 15px; color: var(--muted); }
   .bilgi { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }
   .mini { margin-top: 12px; }
-  .mini svg { width: 100%; height: 46px; display: block; background: rgba(255,255,255,0.03); border-radius: 6px; }
+  .mini canvas { width: 100%; height: 96px; display: block; }
   .mini-ust { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
   .mini-cizgi { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   .mini-son { fill: var(--text); }
@@ -287,32 +287,197 @@
 
   // ---- Mini grafik: son 24 saat (HMI ekran gönderir: 30 dk ortalama, 48 değer; 0 = kayıt yok) ----
   // 3.7 V üstü değerler LiFePO4'te "BMS şarjı kesti" anlarıdır (panel voltajı okunur): çizgiye katılmaz, üstte nokta.
-  function miniCiz(kutu, m) {
+  // V3.0.14: ekrandaki grafiğin aynısı (HMI_GRAFIK): gündüz limon sarısı / gece lacivert, gri "kapalı", siyah kenarlı beyaz çizgi.
+// ===== HMI ekran grafiğinin aynısı (V3.0.14) — OTA paneli ve bulut sayfası bu kodu kullanır =====
+// Kaynak: HMI_Batarya_Izleme.ino grafikCiz(). Bu dosya panel.html ve BULUT_IZLEME.html içine AYNEN kopyalanır.
+//  - Seçili süre ~4 px'lik dilimlere bölünür, dilim = ortalama; kısa boşluklar (dolSn) doğrusal doldurulur
+//  - Bataryalar: gerçek gün doğumu/batımı (Antalya Aksu) — gündüz limon sarısı, gece lacivert, 40 dk alacakaranlık
+//  - HMI pili: yeşil "şarj" / turuncu "pilden"; şebeke: yeşil "var" / kırmızı "KESİK" bantları (d dizisinden)
+//  - 15 dk'dan uzun veri yoksa gri "kapalı" bandı; çizgi siyah kenarlı beyaz
+//  - Y ekseni düzgün adımlı (en az 60 mV), X ekseni yerel saate hizalı
+// o = {t:[sn], mv:[mV], d:[durum]|null, simdi, sure, tip:'kart'|'hmi'|'sebeke', kucuk, dolSn, ayir:(mv)=>bool}
+// Dönüş: {bos:true} ya da {net:'Değişim +12 mV', netRenk, istat:'↓3.301 04:10  ↑3.420 13:20'}
+var HMI_GRAFIK = (function () {
+  var GUNDUZ = '#F4E64A', GECE = '#0E1A3A', DUZ = '#1C2630', IZGARA = 'rgba(110,122,134,0.59)';
+  var ENLEM = 36.95, BOYLAM = 30.85;
+  function gunes(gunUtc0) {   // NOAA yaklaşık formülü: [doğuş, batış] Unix sn
+    var g = new Date(gunUtc0 * 1000), yb = Date.UTC(g.getUTCFullYear(), 0, 1) / 1000;
+    var gm = 2 * Math.PI / 365 * Math.floor((gunUtc0 - yb) / 86400);
+    var eqt = 229.18 * (0.000075 + 0.001868 * Math.cos(gm) - 0.032077 * Math.sin(gm) - 0.014615 * Math.cos(2 * gm) - 0.040849 * Math.sin(2 * gm));
+    var dc = 0.006918 - 0.399912 * Math.cos(gm) + 0.070257 * Math.sin(gm) - 0.006758 * Math.cos(2 * gm) + 0.000907 * Math.sin(2 * gm)
+      - 0.002697 * Math.cos(3 * gm) + 0.00148 * Math.sin(3 * gm);
+    var en = ENLEM * Math.PI / 180;
+    var cc = Math.cos(90.833 * Math.PI / 180) / (Math.cos(en) * Math.cos(dc)) - Math.tan(en) * Math.tan(dc);
+    if (cc < -1 || cc > 1) return null;
+    var ha = Math.acos(cc) * 180 / Math.PI;
+    return [gunUtc0 + Math.round((720 - 4 * (BOYLAM + ha) - eqt) * 60), gunUtc0 + Math.round((720 - 4 * (BOYLAM - ha) - eqt) * 60)];
+  }
+  function iki(x) { return ('0' + x).slice(-2); }
+  function saat(t) { var d = new Date(t * 1000); return iki(d.getHours()) + ':' + iki(d.getMinutes()); }
+  function v3(v) { return (v / 1000).toFixed(3); }
+  return function (cv, o) {
+    var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    var c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    var k = !!o.kucuk, fs = k ? 10 : 12;
+    var L = k ? 38 : 58, R = k ? 3 : 8, T = k ? 2 : 4, B = k ? 15 : 22, gw = W - L - R, gh = H - T - B;
+    if (gw < 40 || gh < 20) return { bos: true };
+    var sure = o.sure, simdi = o.simdi, bas = simdi - sure, tip = o.tip || 'kart';
+    var N = Math.max(30, Math.min(360, Math.round(gw / 4))), dilim = sure / N;
+    var top = new Float64Array(N), say = new Int32Array(N), s1 = new Int32Array(N), s2 = new Int32Array(N);
+    var n = 0, tIlk = 0, tSon = 0, mIlk = 0, mSon = 0, mAz = 1e9, mCok = -1e9, tAz = 0, tCok = 0, ayrik = [];
+    var ts = o.t || [], ms = o.mv || [], ds = o.d || null;
+    for (var j = 0; j < ts.length; j++) {
+      var t = ts[j], v = ms[j];
+      if (t <= bas || t > simdi) continue;
+      if (o.ayir && o.ayir(v)) { ayrik.push(t); continue; }
+      var b = Math.min(N - 1, Math.floor((t - bas) / dilim));
+      top[b] += v; say[b]++;
+      if (ds) {
+        var dd = ds[j];
+        if (tip === 'sebeke') { if (dd === 1) s1[b]++; else if (dd === 2) s2[b]++; }
+        else { if (dd === 1 || dd === 2) s1[b]++; else if (dd === 3) s2[b]++; }
+      }
+      if (n === 0 || t < tIlk) { tIlk = t; mIlk = v; }
+      if (n === 0 || t >= tSon) { tSon = t; mSon = v; }
+      if (v < mAz) { mAz = v; tAz = t; }
+      if (v > mCok) { mCok = v; tCok = t; }
+      n++;
+    }
+    var x = function (u) { return L + (Math.min(Math.max(u, bas), simdi) - bas) / sure * gw; };
+    // Zemin
+    c.fillStyle = tip === 'kart' ? GUNDUZ : DUZ; c.fillRect(L, T, gw, gh);
+    var dolu = new Array(N), onceki = -1, dolB = Math.floor((o.dolSn || 1200) / dilim);
+    for (var b2 = 0; b2 < N; b2++) {
+      if (!say[b2]) { dolu[b2] = null; continue; }
+      dolu[b2] = top[b2] / say[b2];
+      if (onceki >= 0 && b2 - onceki > 1 && b2 - onceki - 1 <= dolB)
+        for (var q = onceki + 1; q < b2; q++) dolu[q] = dolu[onceki] + (dolu[b2] - dolu[onceki]) * (q - onceki) / (b2 - onceki);
+      onceki = b2;
+    }
+    // Gece bantları (bataryalar)
+    if (tip === 'kart') {
+      var GEC = 2400;
+      for (var gun = Math.floor(bas / 86400) * 86400 - 86400; gun < simdi; gun += 86400) {
+        var g1 = gunes(gun), g2 = gunes(gun + 86400);
+        if (!g1 || !g2) continue;
+        var bat = g1[1], dog = g2[0];
+        if (dog + GEC / 2 <= bas || bat - GEC / 2 >= simdi) continue;
+        var xa0 = x(bat - GEC / 2), xa1 = x(bat + GEC / 2), xs0 = x(dog - GEC / 2), xs1 = x(dog + GEC / 2);
+        var gr;
+        if (xa1 > xa0) { gr = c.createLinearGradient(xa0, 0, xa1, 0); gr.addColorStop(0, GUNDUZ); gr.addColorStop(1, GECE); c.fillStyle = gr; c.fillRect(xa0, T, xa1 - xa0, gh); }
+        if (xs0 > xa1) { c.fillStyle = GECE; c.fillRect(xa1, T, xs0 - xa1, gh); }
+        if (xs1 > xs0) { gr = c.createLinearGradient(xs0, 0, xs1, 0); gr.addColorStop(0, GECE); gr.addColorStop(1, GUNDUZ); c.fillStyle = gr; c.fillRect(xs0, T, xs1 - xs0, gh); }
+      }
+    }
+    c.font = (k ? '' : 'bold ') + fs + 'px sans-serif'; c.textAlign = 'center';
+    // Şarj / pilden (HMI) ya da var / KESİK (şebeke) bantları
+    if (ds && tip !== 'kart') {
+      var durum = function (b) { return (s1[b] || s2[b]) ? (s1[b] >= s2[b] ? 1 : 2) : 0; };
+      for (var b3 = 0; b3 < N;) {
+        var dr = durum(b3);
+        if (!dr) { b3++; continue; }
+        var s = b3;
+        while (s < N && (durum(s) === dr || durum(s) === 0)) s++;
+        var x1 = L + b3 * gw / N, x2 = L + s * gw / N;
+        c.fillStyle = dr === 1 ? '#1F5A35' : (tip === 'sebeke' ? '#7A1F1F' : '#5A3A12');
+        c.fillRect(x1, T, x2 - x1, gh);
+        if (x2 - x1 >= (k ? 50 : 90)) {
+          c.fillStyle = '#E8EEF2';
+          c.fillText(tip === 'sebeke' ? (dr === 1 ? 'var' : 'KESİK') : (dr === 1 ? 'şarj' : 'pilden'), (x1 + x2) / 2, T + fs + 4);
+        }
+        b3 = s;
+      }
+    }
+    if (n === 0) {
+      c.fillStyle = tip === 'kart' ? '#0E1A3A' : '#C9D2DA';
+      c.fillText('Kayıt bekleniyor', L + gw / 2, T + gh / 2);
+      return { bos: true };
+    }
+    // Y ekseni: en az 60 mV, düzgün adım (en çok 6 aralık)
+    var lo = mAz, hi = mCok;
+    if (hi - lo < 60) { var om = (hi + lo) / 2; lo = om - 30; hi = om + 30; }
+    var ADIM = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000], adim = 2000;
+    for (var a = 0; a < ADIM.length; a++) if (Math.ceil((hi - lo) / ADIM[a]) <= (k ? 3 : 6)) { adim = ADIM[a]; break; }
+    lo = Math.floor(lo / adim) * adim; hi = Math.ceil(hi / adim) * adim;
+    if (hi <= lo) hi = lo + adim;
+    var y = function (v) { return T + gh - (v - lo) / (hi - lo) * gh; };
+    c.strokeStyle = IZGARA; c.lineWidth = 1; c.textAlign = 'right'; c.fillStyle = '#C9D2DA'; c.font = fs + 'px sans-serif';
+    for (var yv = lo; yv <= hi; yv += adim) {
+      var yy = Math.round(y(yv)) + 0.5;
+      c.beginPath(); c.moveTo(L, yy); c.lineTo(L + gw, yy); c.stroke();
+      if (!k || yv === lo || yv + adim > hi) c.fillText(v3(yv), L - 4, Math.min(Math.max(yy + 4, T + fs), T + gh + 2));   // küçükte yalnız alt/üst
+    }
+    // X ekseni: yerel saate hizalı (6 sa: 1 sa, 24 sa: 6 sa, 3 gün: 12 sa)
+    var xAd = sure <= 21600 ? 3600 : (sure <= 86400 ? 21600 : 43200);
+    var gy = new Date(bas * 1000); gy.setHours(0, 0, 0, 0);
+    var u = gy.getTime() / 1000;
+    while (u <= bas) u += xAd;
+    c.textAlign = 'center'; c.fillStyle = '#8A96A2';
+    for (; u <= simdi; u += xAd) {
+      var xx = Math.round(x(u)) + 0.5;
+      if (xx - L < 24 || L + gw - xx < 24) continue;
+      c.beginPath(); c.moveTo(xx, T); c.lineTo(xx, T + gh); c.stroke();
+      var du = new Date(u * 1000);
+      c.fillText(sure > 86400 && du.getHours() === 0 ? iki(du.getDate()) + '.' + iki(du.getMonth() + 1) : saat(u), xx, H - (k ? 3 : 6));
+    }
+    // Veri olmayan aralıklar: gri "kapalı"
+    for (var b4 = 0; b4 < N;) {
+      if (dolu[b4] !== null) { b4++; continue; }
+      var e = b4;
+      while (e < N && dolu[e] === null) e++;
+      if ((e - b4) * dilim >= 900) {
+        var g0 = L + b4 * gw / N, g9 = L + e * gw / N;
+        c.fillStyle = 'rgba(138,150,162,0.47)'; c.fillRect(g0, T, g9 - g0, gh);
+        if (g9 - g0 >= (k ? 44 : 80)) { c.fillStyle = '#F4F7FA'; c.font = (k ? '' : 'bold ') + fs + 'px sans-serif'; c.fillText('kapalı', (g0 + g9) / 2, T + gh / 2 + 4); }
+      }
+      b4 = e;
+    }
+    // Çizgi: siyah kenar + beyaz
+    var yol = function () {
+      c.beginPath(); var ac = false;
+      for (var b5 = 0; b5 < N; b5++) {
+        if (dolu[b5] === null) { ac = false; continue; }
+        var px = L + (b5 + 0.5) * gw / N, py = y(dolu[b5]);
+        if (ac) c.lineTo(px, py); else c.moveTo(px, py);
+        ac = true;
+      }
+    };
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    yol(); c.strokeStyle = '#000'; c.lineWidth = k ? 4 : 7; c.stroke();
+    yol(); c.strokeStyle = '#FFF'; c.lineWidth = k ? 2 : 3; c.stroke();
+    // Ayrılan değerler (ör. LiFePO4'te BMS şarjı kesti, panel voltajı): üstte turuncu nokta
+    c.fillStyle = '#F2994A';
+    for (var z = 0; z < ayrik.length; z++) { c.beginPath(); c.arc(x(ayrik[z]), T + 4, k ? 2 : 3, 0, 7); c.fill(); }
+    c.strokeStyle = '#3C464F'; c.lineWidth = 1; c.strokeRect(L + 0.5, T + 0.5, gw - 1, gh - 1);
+    var sonuc = { istat: '↓' + v3(mAz) + ' ' + saat(tAz) + '   ↑' + v3(mCok) + ' ' + saat(tCok) };
+    if (tSon - tIlk >= 600) { var df = mSon - mIlk; sonuc.net = 'Değişim ' + (df >= 0 ? '+' : '') + df + ' mV'; sonuc.netRenk = df < 0 ? '#FF8A8A' : '#7CF29A'; }
+    else { sonuc.net = 'Değişim --'; sonuc.netRenk = '#A9B8C5'; }
+    return sonuc;
+  };
+})();
+
+  function miniCiz(kutu, m, zorla) {
     if (!m || !Array.isArray(m.mv) || !m.mv.some(x => x >= 300)) { kutu.hidden = true; return; }
     const imza = m.t0 + ':' + m.mv.join(',');
-    if (kutu.dataset.imza === imza) return;   // değişmediyse yeniden çizme
+    if (!zorla && kutu.dataset.imza === imza) return;   // değişmediyse yeniden çizme
     kutu.dataset.imza = imza;
-    const W = 300, H = 46, n = m.mv.length;
+    kutu._m = m;
+    const adim = m.adim || 1800, n = m.mv.length;
     const lifepo = m.mv.filter(x => x >= 300).every(x => x < 6500);   // 1S akü (12 V kart değil)
-    const asiri = x => lifepo && x >= 3700;
-    const normal = m.mv.filter(x => x >= 300 && !asiri(x));   // 300 mV altı = kayıt yok
-    if (!normal.length) { kutu.hidden = true; return; }
-    let lo = Math.min(...normal), hi = Math.max(...normal);
-    if (hi - lo < 40) { const o = (hi + lo) / 2; lo = o - 20; hi = o + 20; }
-    const xp = k => 2 + k * (W - 4) / (n - 1), yp = v => H - 3 - (v - lo) / (hi - lo) * (H - 8);
-    let d = '', ac = false, noktalar = '';
-    m.mv.forEach((v, k) => {
-      if (v < 300) { ac = false; return; }
-      if (asiri(v)) { ac = false; noktalar += '<circle cx="' + xp(k).toFixed(1) + '" cy="3" r="2" class="mini-bms"/>'; return; }
-      d += (ac ? 'L' : 'M') + xp(k).toFixed(1) + ' ' + yp(v).toFixed(1) + ' ';
-      ac = true;
-    });
-    const sonK = m.mv.map((v, k) => (v >= 300 && !asiri(v)) ? k : -1).filter(k => k >= 0).pop();
-    const son = '<circle cx="' + xp(sonK).toFixed(1) + '" cy="' + yp(m.mv[sonK]).toFixed(1) + '" r="2.6" class="mini-son"/>';
-    kutu.innerHTML = '<div class="mini-ust"><span>Son 24 saat</span><span>' + (lo / 1000).toFixed(3) + ' – ' + (hi / 1000).toFixed(3) + ' V</span></div>' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-label="Son 24 saat voltaj"><path d="' + d + '" class="mini-cizgi"/>' + noktalar + son + '</svg>';
+    const t = [], mv = [];
+    m.mv.forEach((v, k) => { if (v >= 300) { t.push(m.t0 + k * adim + adim / 2); mv.push(v); } });   // 300 mV altı = kayıt yok
+    if (!kutu.querySelector('canvas')) {
+      kutu.innerHTML = '<div class="mini-ust"><span class="mini-net">Son 24 saat</span><span class="mini-ist"></span></div><canvas aria-label="Son 24 saat voltaj"></canvas>';
+    }
     kutu.hidden = false;
+    const s = HMI_GRAFIK(kutu.querySelector('canvas'), { t: t, mv: mv, simdi: m.t0 + n * adim, sure: n * adim, tip: 'kart', kucuk: true,
+      dolSn: adim * 1.5, ayir: v => lifepo && v >= 3700 });
+    const net = kutu.querySelector('.mini-net'), ist = kutu.querySelector('.mini-ist');
+    if (s.bos) { net.textContent = 'Son 24 saat'; ist.textContent = ''; return; }
+    net.textContent = 'Son 24 saat · ' + s.net; net.style.color = s.netRenk; ist.textContent = s.istat;
   }
+  window.addEventListener('resize', () => document.querySelectorAll('.mini').forEach(k => { if (k._m) miniCiz(k, k._m, true); }));
 
   // ---- Şebeke kartı (kart 5): elektrik var / kesik ----
   const sebEl = document.createElement('div');

@@ -421,11 +421,23 @@ var HMI_GRAFIK = (function () {
       var du = new Date(u * 1000);
       c.fillText(sure > 86400 && du.getHours() === 0 ? iki(du.getDate()) + '.' + iki(du.getMonth() + 1) : saat(u), xx, H - (k ? 3 : 6));
     }
+    // Ayrılan değerlerin (BMS kesti) dilimleri "kapalı" sayılmaz: kart çalışıyordu, akü doluydu
+    var ayB = new Uint8Array(N);
+    for (var a2 = 0; a2 < ayrik.length; a2++) { var ab = Math.floor((ayrik[a2] - bas) / dilim); if (ab >= 0 && ab < N) ayB[ab] = 1; }
+    for (var b6 = 0; b6 < N;) {
+      if (!ayB[b6] || dolu[b6] !== null) { b6++; continue; }
+      var e6 = b6;
+      while (e6 < N && dolu[e6] === null) e6++;
+      var d0 = L + b6 * gw / N, d9 = L + e6 * gw / N;
+      if (d9 - d0 >= (k ? 30 : 60)) { c.fillStyle = '#F2994A'; c.font = 'bold ' + fs + 'px sans-serif'; c.fillText('dolu', (d0 + d9) / 2, T + gh / 2 + 4); }
+      for (var q6 = b6; q6 < e6; q6++) ayB[q6] = 1;
+      b6 = e6;
+    }
     // Veri olmayan aralıklar: gri "kapalı"
     for (var b4 = 0; b4 < N;) {
-      if (dolu[b4] !== null) { b4++; continue; }
+      if (dolu[b4] !== null || ayB[b4]) { b4++; continue; }
       var e = b4;
-      while (e < N && dolu[e] === null) e++;
+      while (e < N && dolu[e] === null && !ayB[e]) e++;
       if ((e - b4) * dilim >= 900) {
         var g0 = L + b4 * gw / N, g9 = L + e * gw / N;
         c.fillStyle = 'rgba(138,150,162,0.47)'; c.fillRect(g0, T, g9 - g0, gh);

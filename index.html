@@ -511,7 +511,8 @@ var HMI_GRAFIK = (function () {
   }
   function saatYaz(t) {
     if (!t || t < 1700000000) return '?';
-    return new Date(t * 1000).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const d = new Date(t * 1000), p = n => String(n).padStart(2, '0');
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' | ' + p(d.getHours()) + ':' + p(d.getMinutes());   // tarih | saat
   }
   function sebekeCiz() {
     const v = seb.veri;

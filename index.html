@@ -387,13 +387,13 @@ var HMI_GRAFIK = (function () {
         var dr = durum(b3);
         if (!dr) { b3++; continue; }
         var s = b3;
-        while (s < N && (durum(s) === dr || durum(s) === 0)) s++;
+        while (s < N && (durum(s) === dr || (durum(s) === 0 && dolu[s] !== null))) s++;   // 07.12: uzun boşlukta (ekran kapalı) bant biter
         var x1 = L + b3 * gw / N, x2 = L + s * gw / N;
         c.fillStyle = dr === 1 ? '#1F5A35' : (tip === 'sebeke' ? '#7A1F1F' : '#5A3A12');
         c.fillRect(x1, T, x2 - x1, gh);
         if (x2 - x1 >= (k ? 50 : 90)) {
           c.fillStyle = '#E8EEF2';
-          c.fillText(tip === 'sebeke' ? (dr === 1 ? 'var' : 'KESİK') : (dr === 1 ? 'şarj' : 'pilden'), (x1 + x2) / 2, T + fs + 4);
+          c.fillText(tip === 'sebeke' ? (dr === 1 ? 'elektrik var' : 'KESİK') : (dr === 1 ? 'şarjda' : 'pilden'), (x1 + x2) / 2, T + fs + 4);
         }
         b3 = s;
       }
@@ -450,7 +450,7 @@ var HMI_GRAFIK = (function () {
       if ((e - b4) * dilim >= 900) {
         var g0 = L + b4 * gw / N, g9 = L + e * gw / N;
         c.fillStyle = 'rgba(138,150,162,0.47)'; c.fillRect(g0, T, g9 - g0, gh);
-        if (g9 - g0 >= (k ? 44 : 80)) { c.fillStyle = '#F4F7FA'; c.font = (k ? '' : 'bold ') + fs + 'px sans-serif'; c.fillText('kapalı', (g0 + g9) / 2, T + gh / 2 + 4); }
+        if (g9 - g0 >= (k ? 70 : 130)) { c.fillStyle = '#F4F7FA'; c.font = (k ? '' : 'bold ') + fs + 'px sans-serif'; c.fillText((tip === 'kart' ? 'KART' : 'EKRAN') + ' KAPALI', (g0 + g9) / 2, T + gh / 2 + 4); }   // 07.12: ne kapalıydı
       }
       b4 = e;
     }

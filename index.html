@@ -254,8 +254,11 @@
       const e = d.el, v = d.veri;
       if (!v) return;
       const p = yuzde(i, v.v);
-      const aralik = Math.max(2, v.aralik || 10);
-      const sinir = (aralik <= 60 ? aralik + 1 : 2 * aralik + 15) * 1000;   // HMI ile aynı: 10 sn aralık -> 11 sn
+      // 07.12: uyku modundaki kart (derin 1 / hafif 2) 5 dk'da bir gönderir; "aralik":10'a bakıp 11 sn'de
+      // çevrimdışı sayılıyordu (HMI V3.0.21'deki düzeltmenin aynısı)
+      let aralik = Math.max(2, v.aralik || 10);
+      if ((v.mod === 1 || v.mod === 2) && aralik < 300) aralik = 300;
+      const sinir = (aralik <= 60 ? aralik + 1 : 2 * aralik + 60) * 1000;   // HMI ile aynı: 10 sn -> 11 sn, 5 dk -> 11 dk
       const canli = d.canliMs > 0 && (simdi - d.canliMs) < sinir;
       e.querySelector('.volt').textContent = v.v.toFixed(3) + ' V';
       e.querySelector('.yuzde').textContent = '%' + p;
@@ -475,6 +478,29 @@ var HMI_GRAFIK = (function () {
   };
 })();
 
+  // 07.12: kartın kendi grafiği (msan/batarya/N/grafik, K1.9.8) + ekranın grafiği (msan/hmi/gecmis/N) dilim dilim
+  // birleştirilir: önce kartın değeri, yoksa ekranınki. Pencere HER ZAMAN şimdiye göre (son 24 saat): ekran
+  // kapalıyken onun eski mesajı grafiği geçmişe kaydırmasın.
+  function miniBirlestir(d) {
+    const ADIM = 1800, N = 48;
+    const t0 = Math.floor(Date.now() / 1000 / ADIM) * ADIM - (N - 1) * ADIM;
+    const mv = new Array(N).fill(0);
+    [d.miniHmi, d.miniKart].forEach(m => {   // kart sonra: aynı dilimde kartın değeri geçerli
+      if (!m || !Array.isArray(m.mv) || !m.t0) return;
+      const ad = m.adim || ADIM;
+      m.mv.forEach((v, k) => {
+        if (!(v >= 300)) return;
+        const b = Math.floor((m.t0 + k * ad - t0) / ADIM);
+        if (b >= 0 && b < N) mv[b] = v;
+      });
+    });
+    return { t0: t0, adim: ADIM, mv: mv };
+  }
+  setInterval(() => {   // dilim değişince pencere kaysın (yeni mesaj gelmese de)
+    durum.forEach(d => { if (d.miniHmi || d.miniKart) d.mini = miniBirlestir(d); });
+    ciz();
+  }, 60000);
+
   function miniCiz(kutu, m, zorla) {
     if (!m || !Array.isArray(m.mv) || !m.mv.some(x => x >= 300)) { kutu.hidden = true; return; }
     const imza = m.t0 + ':' + m.mv.join(',');
@@ -524,8 +550,11 @@ var HMI_GRAFIK = (function () {
     if (!v) return;
     const simdi = Date.now(), sn = Math.floor(simdi / 1000);
     // Ekranla aynı: sık gönderen kart (≤60 sn) aralık + 1 sn veri yoksa çevrimdışı (10 sn -> 11 sn)
-    const ar = Math.max(2, v.aralik || 10);
-    const sinir = (ar <= 60 ? ar + 1 : 2 * ar + 15) * 1000;
+    // 07.12: hafif uykudaki şebeke kartı 5 dk'da bir gönderir (kesintiyi yine ANINDA gönderir): 11 sn'de
+    // çevrimdışı sayılıp 5 dk'da bir 11 sn çevrimiçi görünüyordu. HMI ile aynı: hafif uykuda 5 dk aralık.
+    let ar = Math.max(2, v.aralik || 10);
+    if ((v.mod === 1 || v.mod === 2) && ar < 300) ar = 300;
+    const sinir = (ar <= 60 ? ar + 1 : 2 * ar + 60) * 1000;
     const canli = seb.canliMs > 0 && (simdi - seb.canliMs) < sinir;
     // Kartın kendi saat damgasından verinin yaşı (sayfa yeni açıldıysa da bilinir)
     const tYas = (v.t > 1700000000 && sn >= v.t) ? sn - v.t : -1;
@@ -601,7 +630,7 @@ var HMI_GRAFIK = (function () {
     istemci.on('connect', () => {
       bulut('bağlı', 'ok');
       if (ilkBaglanti) { ilkBaglanti = false; sifreSakla(hatirla ? sifre : ''); girisEl.classList.remove('acik'); }
-      istemci.subscribe(['msan/batarya/+', 'msan/hmi/durum', 'msan/hmi/pil', 'msan/hmi/gecmis/+', 'msan/hmi/soc']);
+      istemci.subscribe(['msan/batarya/+', 'msan/batarya/+/grafik', 'msan/hmi/durum', 'msan/hmi/pil', 'msan/hmi/gecmis/+', 'msan/hmi/soc']);
     });
     istemci.on('reddedildi', (kod) => {
       bulut('giriş reddedildi', 'err');
@@ -671,7 +700,17 @@ var HMI_GRAFIK = (function () {
     const mg = konu.match(/^msan\/hmi\/gecmis\/([1-4])$/);
     if (mg) {   // mini grafik verisi (HMI ekran 10 dk'da bir gönderir)
       let j; try { j = JSON.parse(metin); } catch (e) { return; }
-      durum[+mg[1] - 1].mini = j;
+      durum[+mg[1] - 1].miniHmi = j;
+      durum[+mg[1] - 1].mini = miniBirlestir(durum[+mg[1] - 1]);
+      ciz();
+      return;
+    }
+    // 07.12 (K1.9.8): kart kendi 24 saatlik grafiğini doğrudan gönderir: ekran kapalıyken de grafik dolu
+    const mk = konu.match(/^msan\/batarya\/([1-4])\/grafik$/);
+    if (mk) {
+      let j; try { j = JSON.parse(metin); } catch (e) { return; }
+      durum[+mk[1] - 1].miniKart = j;
+      durum[+mk[1] - 1].mini = miniBirlestir(durum[+mk[1] - 1]);
       ciz();
       return;
     }

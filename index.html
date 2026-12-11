@@ -10,7 +10,8 @@
   Çift tıklayıp tarayıcıda açın; internet olan her yerde çalışır.
   Bağlantı: EMQX WebSocket (wss, 8084), kullanıcı "izleme" — YALNIZCA OKUMA yetkisi (msan/# abone).
   Kartlara komut gönderemez (oku/bul/güncelle HMI ekranın işidir).
-  Son güncelleme: 08.12.2026 (grafikte EKRAN KAPALI / KART KAPALI; kart grafikleri msan/batarya/N/grafik).
+  Son güncelleme: 11.12.2026 ("Akü bağlı değil": kart veri gönderiyor ama voltaj < 0,5 V).
+  Önceki: 08.12.2026 (grafikte EKRAN KAPALI / KART KAPALI; kart grafikleri msan/batarya/N/grafik).
   Şifre bu dosyada YOKTUR: sayfa açılınca sorulur ("hatırla" seçilirse yalnızca o cihazın tarayıcısında saklanır).
   Bu sayede dosya internette (ör. GitHub Pages) güvenle yayımlanabilir.
   Yüzde tabloları ve çevrimdışı kuralları HMI ekranla aynıdır (HMI_Batarya_Izleme.ino: calculateBatterySoc).
@@ -261,15 +262,19 @@
       if ((v.mod === 1 || v.mod === 2) && aralik < 300) aralik = 300;
       const sinir = (aralik <= 60 ? aralik + 1 : 2 * aralik + 60) * 1000;   // HMI ile aynı: 10 sn -> 11 sn, 5 dk -> 11 dk
       const canli = d.canliMs > 0 && (simdi - d.canliMs) < sinir;
-      e.querySelector('.volt').textContent = v.v.toFixed(3) + ' V';
-      e.querySelector('.yuzde').textContent = '%' + p;
+      const akuYok = !!d.akuYok;   // kart çalışıyor, akü bağlı değil (voltaj geçersiz)
+      e.querySelector('.volt').textContent = akuYok ? '--.--- V' : v.v.toFixed(3) + ' V';
+      e.querySelector('.yuzde').textContent = akuYok ? '%--' : '%' + p;
       const dolu = e.querySelector('.dolu');
-      dolu.style.width = p + '%';
+      dolu.style.width = akuYok ? '0%' : p + '%';
       dolu.style.background = p < 20 ? '#C93C3C' : (p < 50 ? '#B98A00' : '#2E9E4F');
       const w = wifiYuzde(v.rssi);
       e.querySelector('.wifi').textContent = (w !== null && canli) ? '📶 %' + w : '';
       const rozet = e.querySelector('.rozet'), yas = e.querySelector('.yas');
-      if (canli) {
+      if (canli && akuYok) {
+        rozet.textContent = 'Akü bağlı değil'; rozet.style.color = '#FFE7A0';
+        yas.textContent = yasYaz(Math.round((simdi - d.canliMs) / 1000));
+      } else if (canli) {
         rozet.textContent = 'Çevrimiçi'; rozet.style.color = '';
         yas.textContent = yasYaz(Math.round((simdi - d.canliMs) / 1000));
       } else if (d.canliMs > 0) {
@@ -280,9 +285,9 @@
         rozet.textContent = 'Son bilinen değer'; rozet.style.color = '#C9D2DA';
         yas.textContent = 'canlı veri bekleniyor…';
       }
-      e.classList.toggle('on', canli);
-      e.classList.toggle('eski', !canli);
-      e.classList.toggle('low', canli && p < 20);
+      e.classList.toggle('on', canli && !akuYok);
+      e.classList.toggle('eski', !canli || akuYok);
+      e.classList.toggle('low', canli && !akuYok && p < 20);
       const parca = [];
       if (v.fw) parca.push(v.fw);
       if (v.mod !== undefined && MODLAR[v.mod]) parca.push(MODLAR[v.mod]);
@@ -728,8 +733,10 @@ var HMI_GRAFIK = (function () {
     if (!m) return;
     let v;
     try { v = JSON.parse(metin); } catch (e) { const s = parseFloat(metin); if (isNaN(s)) return; v = { v: s }; }
-    if (!v || typeof v.v !== 'number' || v.v < 0.5 || v.v > 30) return;   // parça onayı vb. (voltaj yok)
+    if (!v || typeof v.v !== 'number' || v.v < 0 || v.v > 30) return;   // parça onayı vb. (voltaj yok)
     const d = durum[+m[1] - 1];
+    // 11.12 (HMI V3.0.39 ile aynı): kart çalışıyor ama voltaj < 0,5 V -> "Akü bağlı değil" (ör. kart USB'de)
+    d.akuYok = v.v < 0.5;
     d.veri = Object.assign({}, d.veri || {}, v);
     if (!paket.retain) {
       d.canliMs = Date.now();

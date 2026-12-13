@@ -10,8 +10,9 @@
   Çift tıklayıp tarayıcıda açın; internet olan her yerde çalışır.
   Bağlantı: EMQX WebSocket (wss, 8084), kullanıcı "izleme" — YALNIZCA OKUMA yetkisi (msan/# abone).
   Kartlara komut gönderemez (oku/bul/güncelle HMI ekranın işidir).
-  Son güncelleme: 11.12.2026 ("Akü bağlı değil": kart veri gönderiyor ama voltaj < 0,5 V).
-  Önceki: 08.12.2026 (grafikte EKRAN KAPALI / KART KAPALI; kart grafikleri msan/batarya/N/grafik).
+  Son güncelleme: 12.12.2026 (akım ve net Ah: INA226'lı kart, K2.0.0+; + şarj, - boşalma).
+  Önceki: 11.12.2026 ("Akü bağlı değil": kart veri gönderiyor ama voltaj < 0,5 V).
+  Daha önce: 08.12.2026 (grafikte EKRAN KAPALI / KART KAPALI; kart grafikleri msan/batarya/N/grafik).
   Şifre bu dosyada YOKTUR: sayfa açılınca sorulur ("hatırla" seçilirse yalnızca o cihazın tarayıcısında saklanır).
   Bu sayede dosya internette (ör. GitHub Pages) güvenle yayımlanabilir.
   Yüzde tabloları ve çevrimdışı kuralları HMI ekranla aynıdır (HMI_Batarya_Izleme.ino: calculateBatterySoc).
@@ -289,6 +290,14 @@
       e.classList.toggle('eski', !canli || akuYok);
       e.classList.toggle('low', canli && !akuYok && p < 20);
       const parca = [];
+      if (canli && !akuYok && typeof v.i === 'number') {   // 12.12 (HMI V3.0.40 ile aynı): INA226'lı kart (K2.0.0+)
+        // 13.12: yalnız işaret (kullanıcı: "boşalıyor" yazma), eksi kırmızı, artı yeşil
+        const ma = Math.round(v.i * 1000), sifir = ma === 0;   // mA (kullanıcı 13.12)
+        const az = sifir ? '0' : (ma > 0 ? '+' : '') + ma;
+        parca.push('<b style="color:' + (sifir ? '#C9D2DA' : (ma < 0 ? '#FF6B6B' : '#7CF29A')) + '">' + az + ' mA</b>');
+        if (v.vb > 0.5) parca.push('INA ' + v.vb.toFixed(3).replace('.', ',') + ' V');
+        if (typeof v.ah === 'number') parca.push('net ' + (v.ah > 0 ? '+' : '') + v.ah.toFixed(3).replace('.', ',') + ' Ah');
+      }
       if (v.fw) parca.push(v.fw);
       if (v.mod !== undefined && MODLAR[v.mod]) parca.push(MODLAR[v.mod]);
       if (v.ram !== undefined) parca.push('RAM %' + v.ram);

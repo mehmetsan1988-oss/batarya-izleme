@@ -294,7 +294,7 @@
         // 13.12: yalnız işaret (kullanıcı: "boşalıyor" yazma), eksi kırmızı, artı yeşil
         const ma = Math.round(v.i * 1000), sifir = ma === 0;   // mA (kullanıcı 13.12)
         const az = sifir ? '0' : (ma > 0 ? '+' : '') + ma;
-        parca.push('<b style="color:' + (sifir ? '#C9D2DA' : (ma < 0 ? '#FF6B6B' : '#7CF29A')) + '">' + az + ' mA</b>');
+        parca.push('<b style="color:' + (sifir ? '#C9D2DA' : (ma < 0 ? '#F87171' : '#4ADE80')) + '">' + az + ' mA</b>');   // 16.12: canlı (HMI V3.0.45 ile aynı)
         if (v.vb > 0.5) parca.push('INA ' + v.vb.toFixed(3).replace('.', ',') + ' V');
         if (typeof v.ah === 'number') parca.push('net ' + (v.ah > 0 ? '+' : '') + v.ah.toFixed(3).replace('.', ',') + ' Ah');
       }
@@ -437,14 +437,22 @@ var HMI_GRAFIK = (function () {
     var gy = new Date(bas * 1000); gy.setHours(0, 0, 0, 0);
     var u = gy.getTime() / 1000;
     while (u <= bas) u += xAd;
-    c.textAlign = 'center'; c.fillStyle = '#8A96A2';
+    c.textAlign = 'center';
     for (; u <= simdi; u += xAd) {
       var xx = Math.round(x(u)) + 0.5;
       if (xx - L < 24 || L + gw - xx < 24) continue;
-      c.beginPath(); c.moveTo(xx, T); c.lineTo(xx, T + gh); c.stroke();
       var du = new Date(u * 1000);
-      c.fillText(sure > 86400 && du.getHours() === 0 ? iki(du.getDate()) + '.' + iki(du.getMonth() + 1) : saat(u), xx, H - (k ? 3 : 6));
+      // 16.12 (HMI V3.0.44 ile aynı, kullanıcı: "tarih ve saat birbirine karışıyor"): gece yarısı her aralıkta
+      // TARİH (sarı, kalın, büyük) ve sarı kalın gün çizgisi; saatler küçük gri, ince gri çizgi
+      var gunBasi = du.getHours() === 0 && du.getMinutes() === 0;
+      c.beginPath(); c.moveTo(xx, T); c.lineTo(xx, T + gh);
+      if (gunBasi) { c.save(); c.strokeStyle = 'rgba(242,201,76,0.86)'; c.lineWidth = 2; c.stroke(); c.restore(); }
+      else c.stroke();
+      c.fillStyle = gunBasi ? '#F2C94C' : '#8A96A2';
+      c.font = (gunBasi ? 'bold ' + Math.round(fs * 1.25) : fs) + 'px sans-serif';
+      c.fillText(gunBasi ? iki(du.getDate()) + '.' + iki(du.getMonth() + 1) : saat(u), xx, H - (k ? 3 : 6));
     }
+    c.font = fs + 'px sans-serif';
     // Ayrılan değerlerin (BMS kesti) dilimleri "kapalı" sayılmaz: kart çalışıyordu, akü doluydu
     var ayB = new Uint8Array(N);
     for (var a2 = 0; a2 < ayrik.length; a2++) { var ab = Math.floor((ayrik[a2] - bas) / dilim); if (ab >= 0 && ab < N) ayB[ab] = 1; }
@@ -487,7 +495,7 @@ var HMI_GRAFIK = (function () {
     for (var z = 0; z < ayrik.length; z++) { c.beginPath(); c.arc(x(ayrik[z]), T + 4, k ? 2 : 3, 0, 7); c.fill(); }
     c.strokeStyle = '#3C464F'; c.lineWidth = 1; c.strokeRect(L + 0.5, T + 0.5, gw - 1, gh - 1);
     var sonuc = { istat: '↓' + v3(mAz) + ' ' + saat(tAz) + '   ↑' + v3(mCok) + ' ' + saat(tCok) };
-    if (tSon - tIlk >= 600) { var df = mSon - mIlk; sonuc.net = 'Değişim ' + (df >= 0 ? '+' : '') + df + ' mV'; sonuc.netRenk = df < 0 ? '#FF8A8A' : '#7CF29A'; }
+    if (tSon - tIlk >= 600) { var df = mSon - mIlk; sonuc.net = 'Değişim ' + (df >= 0 ? '+' : '') + df + ' mV'; sonuc.netRenk = df < 0 ? '#F87171' : '#4ADE80'; }
     else { sonuc.net = 'Değişim --'; sonuc.netRenk = '#A9B8C5'; }
     return sonuc;
   };

@@ -295,7 +295,9 @@
         const ma = Math.round(v.i * 1000), sifir = ma === 0;   // mA (kullanıcı 13.12)
         const az = sifir ? '0' : (ma > 0 ? '+' : '') + ma;
         parca.push('<b style="color:' + (sifir ? '#C9D2DA' : (ma < 0 ? '#F87171' : '#4ADE80')) + '">' + az + ' mA</b>');   // 16.12: canlı (HMI V3.0.45 ile aynı)
-        if (v.vb > 0.5) parca.push('INA ' + v.vb.toFixed(3).replace('.', ',') + ' V');
+        // 18.12 (kart K2.2.7): voltaj INA'dan; ek bilgi olarak ADC (eski kartta INA)
+        if (v.va > 0.5) parca.push('ADC ' + v.va.toFixed(3).replace('.', ',') + ' V');
+        else if (v.vb > 0.5) parca.push('INA ' + v.vb.toFixed(3).replace('.', ',') + ' V');
         if (typeof v.ah === 'number') parca.push('net ' + (v.ah > 0 ? '+' : '') + v.ah.toFixed(3).replace('.', ',') + ' Ah');
       }
       if (v.fw) parca.push(v.fw);

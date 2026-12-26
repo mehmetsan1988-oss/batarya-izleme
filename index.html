@@ -47,6 +47,7 @@
   .wifi { font-size: 13px; font-weight: 600; color: #7CF29A; }
   .satir { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 10px; }
   .volt { font-size: 40px; font-weight: 700; letter-spacing: 0.5px; }
+  .akim { margin: 0 0 6px; }
   .pil { position: relative; width: 120px; height: 46px; border: 3px solid #D9E1E8; border-radius: 8px; padding: 3px; }
   .pil::after { content: ""; position: absolute; right: -9px; top: 13px; width: 6px; height: 14px; background: #D9E1E8; border-radius: 0 3px 3px 0; }
   .dolu { height: 100%; width: 0; border-radius: 4px; background: #2E9E4F; transition: width 0.4s ease, background 0.4s ease; }
@@ -244,6 +245,7 @@
       '<div class="baslik"><span>' + ad + '</span><span class="wifi"></span></div>' +
       '<div class="satir"><span class="volt">--.--- V</span>' +
       '<div class="pil"><div class="dolu"></div><span class="yuzde">%--</span></div></div>' +
+      '<div class="volt akim" hidden></div>' +   // 23.12 (HMI V3.0.71): akım voltajla aynı boyutta, altında
       '<div class="alt"><span class="rozet">Veri bekleniyor</span><span class="yas"></span></div>' +
       '<div class="mini" hidden></div>' +
       '<div class="bilgi"></div>';
@@ -289,17 +291,29 @@
       e.classList.toggle('on', canli && !akuYok);
       e.classList.toggle('eski', !canli || akuYok);
       e.classList.toggle('low', canli && !akuYok && p < 20);
+      // 23.12 (HMI V3.0.71): akım voltajın altında aynı boyutta (çevrimdışıyken soluk)
+      const ak = e.querySelector('.akim');
+      if (typeof v.i === 'number' && !akuYok) {
+        const ma0 = Math.round(v.i * 1000);
+        ak.textContent = (ma0 === 0 ? '0' : (ma0 > 0 ? '+' : '') + ma0) + ' mA';
+        ak.style.color = ma0 === 0 ? '#C9D2DA' : (ma0 < 0 ? '#F87171' : '#4ADE80');
+        ak.style.opacity = canli ? '1' : '0.5';
+        ak.hidden = false;
+      } else ak.hidden = true;
       const parca = [];
       if (canli && !akuYok && typeof v.i === 'number') {   // 12.12 (HMI V3.0.40 ile aynı): INA226'lı kart (K2.0.0+)
         // 13.12: yalnız işaret (kullanıcı: "boşalıyor" yazma), eksi kırmızı, artı yeşil
         const ma = Math.round(v.i * 1000), sifir = ma === 0;   // mA (kullanıcı 13.12)
         const az = sifir ? '0' : (ma > 0 ? '+' : '') + ma;
-        parca.push('<b style="color:' + (sifir ? '#C9D2DA' : (ma < 0 ? '#F87171' : '#4ADE80')) + '">' + az + ' mA</b>');   // 16.12: canlı (HMI V3.0.45 ile aynı)
+        // 23.12: mA artık voltajın altında büyük (.akim); burada tekrar yazılmaz
         // 18.12 (kart K2.2.7): voltaj INA'dan; ek bilgi olarak ADC (eski kartta INA)
         if (v.va > 0.5) parca.push('ADC ' + v.va.toFixed(3).replace('.', ',') + ' V');
         else if (v.vb > 0.5) parca.push('INA ' + v.vb.toFixed(3).replace('.', ',') + ' V');
         if (typeof v.ah === 'number') parca.push('net ' + (v.ah > 0 ? '+' : '') + v.ah.toFixed(3).replace('.', ',') + ' Ah');
       }
+      // 21.12 (kart K2.3.2, HMI V3.0.67 ile aynı): akü sıcaklığı (NTC takılıysa)
+      if (canli && !akuYok && typeof v.tc === 'number')
+        parca.push('<b style="color:' + (v.tc < 0 ? '#60A5FA' : (v.tc >= 45 ? '#EF4444' : '#9FD3FF')) + '">' + v.tc.toFixed(1).replace('.', ',') + ' °C</b>');
       if (v.fw) parca.push(v.fw);
       if (v.mod !== undefined && MODLAR[v.mod]) parca.push(MODLAR[v.mod]);
       if (v.ram !== undefined) parca.push('RAM %' + v.ram);
